@@ -4,7 +4,7 @@
  * Description: AI Drafter role and content abilities (create, edit, publish, unpublish, images, taxonomies, ACF and Yoast fields) for MCP clients connected through the MCP Adapter plugin.
  * Author: Hoverboard
  * Author URI: https://hoverboardstudios.com
- * Version: 1.2.0
+ * Version: 1.3.0
  * Requires at least: 7.1
  *
  * @package Hoverboard
@@ -28,3 +28,4 @@ require __DIR__ . '/includes/abilities.php';
 require __DIR__ . '/includes/media.php';
 require __DIR__ . '/includes/taxonomies.php';
 require __DIR__ . '/includes/attributes.php';
+require __DIR__ . '/includes/options.php';
