@@ -11,6 +11,8 @@ then moves everything under the new version.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-18
+
 ### Added
 
 - Options page abilities: `hb/get-options-fields` lists the ACF options
