@@ -28,3 +28,4 @@ require __DIR__ . '/includes/abilities.php';
 require __DIR__ . '/includes/media.php';
 require __DIR__ . '/includes/taxonomies.php';
 require __DIR__ . '/includes/attributes.php';
+require __DIR__ . '/includes/options.php';
