@@ -11,6 +11,13 @@ then moves everything under the new version.
 
 ## [Unreleased]
 
+### Added
+
+- Options page abilities: `hb/get-options-fields` lists the ACF options
+  pages or reads one's fields, and `hb/update-options-fields` writes them,
+  returning the values it replaced. Each page is gated by its own capability.
+  ([#5](https://github.com/hoverboard88/MCP-Editor/issues/5))
+
 ## [1.2.0] - 2026-11-09
 
 ### Added

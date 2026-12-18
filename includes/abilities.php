@@ -933,23 +933,23 @@ function hb_ai_acf_validate( $values ) {
 }
 
 /**
- * Resolve the ACF fields attached to a post.
+ * Resolve the ACF fields whose field group location rules match a screen.
  *
- * Scoped to the field groups whose location rules match this specific post, so
- * options page, user and term field groups are never reachable. Top-level
- * fields are returned with their sub-fields nested inside.
+ * Scoped to the groups that match this one post or options page, so user and
+ * term field groups are never reachable. Top-level fields are returned with
+ * their sub-fields nested inside.
  *
- * @param int $post_id Post ID.
+ * @param array $screen acf_get_field_groups() filter: post_id or options_page.
  * @return array Map of field name to ACF field array.
  */
-function hb_ai_get_post_fields( $post_id ) {
+function hb_ai_get_screen_fields( array $screen ) {
 	if ( ! function_exists( 'acf_get_field_groups' ) ) {
 		return array();
 	}
 
 	$fields = array();
 
-	foreach ( acf_get_field_groups( array( 'post_id' => $post_id ) ) as $group ) {
+	foreach ( acf_get_field_groups( $screen ) as $group ) {
 		foreach ( (array) acf_get_fields( $group['key'] ) as $field ) {
 			if ( empty( $field['name'] ) ) {
 				continue;
@@ -1000,27 +1000,38 @@ function hb_ai_get_fields( array $input ) {
 		return $post;
 	}
 
+	return array(
+		'post_id' => (int) $post->ID,
+		'fields'  => hb_ai_read_fields( hb_ai_get_screen_fields( array( 'post_id' => $post->ID ) ), $post->ID ),
+	);
+}
+
+/**
+ * Describe fields with their current values.
+ *
+ * @param array      $fields      Map of field name to ACF field array.
+ * @param int|string $acf_post_id ACF post ID: a post ID, or an options page's post_id.
+ * @return array Field descriptions.
+ */
+function hb_ai_read_fields( $fields, $acf_post_id ) {
 	$writable = hb_ai_writable_field_types();
 	$out      = array();
 
-	foreach ( hb_ai_get_post_fields( $post->ID ) as $field ) {
+	foreach ( $fields as $field ) {
 		$entry = hb_ai_acf_describe( $field );
 
 		$entry['writable'] = in_array( $field['type'], $writable, true );
 
-		// Unformatted, then re-keyed by name: exactly the shape update-fields
-		// accepts, so a value can be edited and sent straight back.
+		// Unformatted, then re-keyed by name: exactly the shape the update
+		// abilities accept, so a value can be edited and sent straight back.
 		if ( $entry['writable'] ) {
-			$entry['value'] = hb_ai_acf_to_names( $field, get_field( $field['key'], $post->ID, false ) );
+			$entry['value'] = hb_ai_acf_to_names( $field, get_field( $field['key'], $acf_post_id, false ) );
 		}
 
 		$out[] = $entry;
 	}
 
-	return array(
-		'post_id' => (int) $post->ID,
-		'fields'  => $out,
-	);
+	return $out;
 }
 
 /**
@@ -1043,25 +1054,56 @@ function hb_ai_update_fields( array $input ) {
 		return $post;
 	}
 
+	$prepared = hb_ai_prepare_field_values( hb_ai_get_screen_fields( array( 'post_id' => $post->ID ) ), $input );
+
+	if ( is_wp_error( $prepared ) ) {
+		return $prepared;
+	}
+
+	// Snapshot current state, ACF values included, before overwriting.
+	wp_save_post_revision( $post->ID );
+
+	$written = array();
+
+	foreach ( $prepared as $key => $item ) {
+		update_field( $key, $item[1], $post->ID );
+		$written[] = $item[2];
+	}
+
+	return array(
+		'post_id' => (int) $post->ID,
+		'updated' => $written,
+		'summary' => hb_ai_post_summary( $post->ID ),
+	);
+}
+
+/**
+ * Convert and validate an update ability's field values, writing nothing.
+ *
+ * Everything is checked before anything is written, so a bad name or value in
+ * the batch cannot leave the target half-updated.
+ *
+ * @param array $available Map of field name to ACF field array.
+ * @param array $input     Ability input, with fields as a map of name to value.
+ * @return array|WP_Error Map of field key to [ field, value, name ], or an error.
+ */
+function hb_ai_prepare_field_values( $available, array $input ) {
 	$values = isset( $input['fields'] ) && is_array( $input['fields'] ) ? $input['fields'] : array();
 
 	if ( empty( $values ) ) {
 		return new WP_Error( 'hb_ai_nothing_to_do', __( 'No field values were supplied.', 'hb' ) );
 	}
 
-	$available = hb_ai_get_post_fields( $post->ID );
-	$writable  = hb_ai_writable_field_types();
-	$prepared  = array();
+	$writable = hb_ai_writable_field_types();
+	$prepared = array();
 
-	// Validate everything before writing anything, so a bad name or value in
-	// the batch cannot leave the post half-updated.
 	foreach ( $values as $name => $value ) {
 		if ( ! isset( $available[ $name ] ) ) {
 			return new WP_Error(
 				'hb_ai_unknown_field',
 				sprintf(
 					/* translators: 1: field name, 2: comma-separated list of field names. */
-					__( 'No ACF field "%1$s" on this post. Available: %2$s', 'hb' ),
+					__( 'No ACF field "%1$s" here. Available: %2$s', 'hb' ),
 					$name,
 					implode( ', ', array_keys( $available ) )
 				)
@@ -1092,25 +1134,7 @@ function hb_ai_update_fields( array $input ) {
 
 	$valid = hb_ai_acf_validate( $prepared );
 
-	if ( is_wp_error( $valid ) ) {
-		return $valid;
-	}
-
-	// Snapshot current state, ACF values included, before overwriting.
-	wp_save_post_revision( $post->ID );
-
-	$written = array();
-
-	foreach ( $prepared as $key => $item ) {
-		update_field( $key, $item[1], $post->ID );
-		$written[] = $item[2];
-	}
-
-	return array(
-		'post_id' => (int) $post->ID,
-		'updated' => $written,
-		'summary' => hb_ai_post_summary( $post->ID ),
-	);
+	return is_wp_error( $valid ) ? $valid : $prepared;
 }
 
 /**
